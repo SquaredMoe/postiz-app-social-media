@@ -592,6 +592,8 @@
   "billing_downgrade": "Downgraden",
   "billing_switch_to_yearly": "Zu jährlich wechseln",
   "billing_switch_to_monthly": "Zu monatlich wechseln",
+  "billing_team_members_lose_access": "Ihre Teammitglieder verlieren den Zugriff auf Ihre Organisation, bis Sie zu einem Tarif wechseln, der wieder Teammitglieder einschließt.",
+  "billing_yearly_to_monthly_credit": "Der ungenutzte Restbetrag Ihres Jahrestarifs wird Ihrem Konto gutgeschrieben und mit Ihren monatlichen Rechnungen verrechnet, bis das Guthaben aufgebraucht ist. Der Betrag wird nicht auf Ihre Karte zurückerstattet. Wenn Sie eine Rückerstattung beantragen möchten, wenden Sie sich vor dem Wechsel an den Support.",
   "billing_purchase": "Kaufen",
   "billing_downgrade_on": "Downgrade am {{date}}",
   "billing_payment_method": "Zahlungsmethode",
@@ -1150,5 +1152,16 @@
   "tiktok_music_library_only": "Hier können nur angesagte Titel aus der kommerziellen Musikbibliothek von TikTok hinzugefügt werden. Andere TikTok-Sounds sind nicht verfügbar.",
   "tiktok_music_preview_unavailable": "Vorschau nicht verfügbar",
   "instagram_audio_preview_unavailable": "Vorschau nicht verfügbar",
-  "billing_cancel_unpaid_confirmation": "Deine letzte Zahlung ist fehlgeschlagen. Deshalb wird die Kündigung sofort wirksam: Sobald du sie bestätigst, verlierst du den Zugriff auf Postiz. Bist du sicher?"
+  "billing_cancel_unpaid_confirmation": "Deine letzte Zahlung ist fehlgeschlagen. Deshalb wird die Kündigung sofort wirksam: Sobald du sie bestätigst, verlierst du den Zugriff auf Postiz. Bist du sicher?",
+  "reconnect_suggested": "Erneute Verbindung empfohlen. Klicke hier, um zu erfahren, warum.",
+  "reconnect_suggested_title": "{{name}} erneut verbinden",
+  "reconnect_suggested_description": "Dieser Kanal funktioniert wie bisher weiter. Wenn du ihn erneut verbindest, erhältst du die Neuerungen, die seit der letzten Verbindung veröffentlicht wurden:",
+  "reconnect_for_updates": "Erneut verbinden, um die neuesten Updates zu erhalten",
+  "impersonating": "Angemeldet als:",
+  "impersonated_user": "Übernommenes Benutzerkonto",
+  "email": "E-Mail",
+  "organization": "Organisation",
+  "role": "Rolle",
+  "plan": "Tarif",
+  "auth_method": "Authentifizierungsmethode"
 }
