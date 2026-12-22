@@ -52,6 +52,10 @@ import {
 import { AnalyticsData } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
+import {
+  fetchLinkPreview,
+  LinkPreview,
+} from '@gitroom/nestjs-libraries/openai/extract.content.service';
 import { RefreshToken } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
@@ -593,8 +597,91 @@ export class PostsService {
     ];
   }
 
+  // the card of the public preview: read only for the link saved in the post,
+  // never a url its viewer chose, and cached as every view would fetch it
+  async getPreviewLinkCard(post: {
+    settings: string | null;
+    image: string | null;
+    integration?: { providerIdentifier: string } | null;
+  }) {
+    const provider = this._integrationManager.getSocialIntegration(
+      post.integration?.providerIdentifier || ''
+    );
+    const settings = JSON.parse(post.settings || '{}');
+    const url = provider?.linkPreviewUrl
+      ? provider.linkPreviewUrl(settings)
+      : provider?.autoLinkPreview
+      ? settings?.url
+      : undefined;
+    if (!url || JSON.parse(post.image || '[]').length) {
+      return null;
+    }
+
+    const cached = await ioRedis.get(`link-preview:${url}`);
+    if (cached) {
+      return JSON.parse(cached) as LinkPreview | null;
+    }
+
+    const preview = await fetchLinkPreview(url);
+    await ioRedis.set(
+      `link-preview:${url}`,
+      JSON.stringify(preview),
+      'EX',
+      3600
+    );
+    return preview;
+  }
+
   async getPosts(orgId: string, query: GetPostsDto) {
     return this._postRepository.getPosts(orgId, query);
+  }
+
+  async getPostsPage(orgId: string, query: GetPostsDto, pageSize: number) {
+    const rows = await this._postRepository.getPosts(
+      orgId,
+      query,
+      !!query.includeAttachments
+    );
+    const all = !query.includeAttachments
+      ? rows
+      : rows.map(({ image, ...post }: any) => {
+          let attachments = [];
+          try {
+            attachments = JSON.parse(image || '[]');
+          } catch (err) {}
+          return {
+            ...post,
+            attachments: (Array.isArray(attachments) ? attachments : [])
+              .filter((a: any) => a?.path)
+              .map((a: any) => ({
+                ...(a.id ? { id: a.id } : {}),
+                path: a.path,
+                ...(a.alt ? { alt: a.alt } : {}),
+                ...(a.thumbnail ? { thumbnail: a.thumbnail } : {}),
+                ...(a.thumbnailTimestamp !== undefined &&
+                a.thumbnailTimestamp !== null
+                  ? { thumbnailTimestamp: a.thumbnailTimestamp }
+                  : {}),
+              })),
+          };
+        });
+    if (query.page === undefined) {
+      return { posts: all, total: all.length, hasMore: false };
+    }
+
+    const sorted = all.sort(
+      (a: any, b: any) =>
+        dayjs(a.publishDate).valueOf() - dayjs(b.publishDate).valueOf() ||
+        a.id.localeCompare(b.id)
+    );
+
+    return {
+      posts: sorted.slice(query.page * pageSize, (query.page + 1) * pageSize),
+      total: all.length,
+      page: query.page,
+      limit: pageSize,
+      hasMore: (query.page + 1) * pageSize < all.length,
+    };
   }
 
   async getPostsMinified(orgId: string, query: GetPostsDto) {
