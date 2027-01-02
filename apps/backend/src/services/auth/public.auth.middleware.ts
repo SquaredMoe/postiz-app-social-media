@@ -45,7 +45,16 @@ export class PublicAuthMiddleware implements NestMiddleware {
           return;
         }
 
-        org = authorization.organization;
+        // the app and the person behind the token, kept on what it changes
+        // (ads), the same as the MCP does
+        org = {
+          ...authorization.organization,
+          mcpAgent: {
+            id: authorization.oauthAppId,
+            name: authorization.oauthApp.name,
+            userId: authorization.userId,
+          },
+        } as typeof org;
         role = authorization.role;
         // The user who approved the OAuth app, so /me can show who is connected
         // @ts-ignore

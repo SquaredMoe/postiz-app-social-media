@@ -55,6 +55,8 @@ import {
 import { extend } from 'dayjs';
 import { isUSCitizen } from './helpers/isuscitizen.utils';
 import { StatisticsModal } from '@gitroom/frontend/components/launches/statistics';
+import { AdsPromotePost } from '@gitroom/frontend/components/ads/ads.launch';
+import { useAdsProviders } from '@gitroom/frontend/components/ads/use.ads';
 import { MissingReleaseModal } from '@gitroom/frontend/components/launches/missing-release.modal';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import i18next from 'i18next';
@@ -325,6 +327,42 @@ export const usePostActions = (
     [modal, t]
   );
 
+  // promote a published or scheduled post on its channel's ad network, only
+  // for the channels an ad network the organization can use promotes
+  const adsProviders = useAdsProviders();
+  const adsChannels = useMemo(
+    () => new Set((adsProviders.data || []).flatMap((p) => p.channels)),
+    [adsProviders.data]
+  );
+  const openPromote = useCallback(
+    (post: any) =>
+      !post.parentPostId &&
+      // every occurrence of a repeating post has the first one's id
+      !post.intervalInDays &&
+      (post.state === 'PUBLISHED' || post.state === 'QUEUE') &&
+      adsChannels.has(post.integration?.providerIdentifier)
+        ? () => {
+            modal.openModal({
+              id: 'ads-promote-post',
+              closeOnClickOutside: false,
+              removeLayout: true,
+              withCloseButton: false,
+              // the form asks itself, only when something was typed
+              askClose: false,
+              closeOnEscape: false,
+              fullScreen: true,
+              children: () => (
+                <AdsPromotePost
+                  post={post}
+                  dismiss={() => modal.closeById('ads-promote-post')}
+                />
+              ),
+            });
+          }
+        : undefined,
+    [modal, adsChannels]
+  );
+
   const openMissingRelease = useCallback(
     (id: string) => () => {
       modal.openModal({
@@ -403,7 +441,7 @@ export const usePostActions = (
     [fetch, toaster, t]
   );
 
-  return { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost };
+  return { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost, openPromote };
 };
 
 // A day view slot is a minute of the user's day, on the day in view
@@ -699,7 +737,7 @@ export const ListView = () => {
       : t('no_posts', 'No posts');
 
   // Use shared post actions hook
-  const { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost } = usePostActions();
+  const { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost, openPromote } = usePostActions();
 
   // Group posts by date
   const groupedPosts = useMemo(() => {
@@ -747,6 +785,7 @@ export const ListView = () => {
                   date={fromUtc(post.publishDate)}
                   state={post.state}
                   statistics={openStatistics(post.id)}
+                  promote={openPromote(post)}
                   missingRelease={openMissingRelease(post.id)}
                   openPost={openPost(post)}
                   editPost={editPost(post, false)}
@@ -806,7 +845,7 @@ export const CalendarColumn: FC<{
   const fetch = useFetch();
 
   // Use shared post actions hook
-  const { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost } = usePostActions();
+  const { editPost, deletePost, copyDebugJson, openStatistics, openMissingRelease, openPost, openPromote } = usePostActions();
   const postList = useMemo(() => {
     if (display === 'week') {
       const start = getDate.startOf('hour').valueOf();
@@ -1087,6 +1126,7 @@ export const CalendarColumn: FC<{
                   date={getDate}
                   state={post.state}
                   statistics={openStatistics(post.id)}
+                  promote={openPromote(post)}
                   missingRelease={openMissingRelease(post.id)}
                   openPost={openPost(post)}
                   editPost={editPost(post, false)}
@@ -1215,6 +1255,7 @@ export const CalendarItem: FC<{
   copyDebugJson?: () => void;
   deletePost: () => void;
   statistics: () => void;
+  promote?: () => void;
   missingRelease?: () => void;
   openPost: () => void;
   integrations: Integrations[];
@@ -1243,6 +1284,7 @@ export const CalendarItem: FC<{
     showTime,
     missingRelease,
     openPost,
+    promote,
     integrations,
   } = props;
   const { disableXAnalytics } = useVariables();
@@ -1427,6 +1469,17 @@ export const CalendarItem: FC<{
         >
           <Duplicate />
         </div>
+        {!!promote && (
+          <div
+            className={clsx(
+              'hidden group-hover:block hover:underline cursor-pointer',
+              post?.tags?.[0]?.tag?.color && 'text-shadow-tags'
+            )}
+            onClick={promote}
+          >
+            <Promote />
+          </div>
+        )}
         <div
           className={clsx(
             'hidden group-hover:block hover:underline cursor-pointer text-red-500',
@@ -1578,6 +1631,25 @@ const CopyDebug = () => {
     >
       <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  );
+};
+const Promote = () => {
+  const t = useT();
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      data-tooltip-id="tooltip"
+      data-tooltip-content={t('ads_promote_post', 'Promote a post')}
+    >
+      <path
+        d="M19 4.5v15l-6.2-3.1H9.5l1 4.1a1 1 0 0 1-.97 1.25H8.06a1 1 0 0 1-.96-.73L5.9 16.4H5a2 2 0 0 1-2-2V9.6a2 2 0 0 1 2-2h7.8L19 4.5Zm-2 3.24L13.27 9.6H5v4.8h8.27L17 16.26V7.74ZM21 10h1v4h-1v-4Z"
+        fill="currentColor"
+      />
     </svg>
   );
 };

@@ -34,6 +34,8 @@ interface VariableContextInterface {
   dub: boolean;
   mediaProcessing: boolean;
   automations?: boolean;
+  // ADS_ENABLED, the organization may still be outside ADS_ORGANIZATIONS
+  ads?: boolean;
   sentryDsn: string;
   extensionId: string;
   googleAdsId?: string;
@@ -74,6 +76,7 @@ const VariableContext = createContext({
   dub: false,
   mediaProcessing: false,
   automations: false,
+  ads: false,
   sentryDsn: '',
   extensionId: '',
   recaptchaSiteKey: '',

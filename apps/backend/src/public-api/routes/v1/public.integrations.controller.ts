@@ -30,6 +30,29 @@ import { ChangePostStatusDto } from '@gitroom/nestjs-libraries/dtos/posts/change
 import { UpdatePostSettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/update.post.settings.dto';
 import { UpdatePostAttachmentsDto } from '@gitroom/nestjs-libraries/dtos/posts/update.post.attachments.dto';
 import { UpdatePostDateDto } from '@gitroom/nestjs-libraries/dtos/posts/update.post.date.dto';
+import { UpdatePostAutomationDto } from '@gitroom/nestjs-libraries/dtos/posts/update.post.automation.dto';
+import {
+  AutomationActivationDto,
+  AutomationDto,
+} from '@gitroom/nestjs-libraries/dtos/automations/automation.dto';
+import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
+import { AdsService } from '@gitroom/nestjs-libraries/database/prisma/ads/ads.service';
+import {
+  AdsAdDto,
+  AdsBatchStatusDto,
+  AdsBoostDto,
+  AdsBudgetChangeDto,
+  AdsCampaignDto,
+  AdsChangesQueryDto,
+  AdsDateRangeDto,
+  AdsDuplicateDto,
+  AdsListDto,
+  AdsLookalikeDto,
+  AdsResultsQueryDto,
+  AdsStatusChangeDto,
+  AdsTargetingSearchDto,
+  AdsUpdateDto,
+} from '@gitroom/nestjs-libraries/dtos/ads/ads.dto';
 import {
   AuthorizationActions,
   Sections,
@@ -77,7 +100,9 @@ export class PublicIntegrationsController {
     private _adminStatsService: AdminStatsService,
     private _organizationService: OrganizationService,
     private _clippingService: ClippingService,
-    private _subscriptionService: SubscriptionService
+    private _subscriptionService: SubscriptionService,
+    private _automationService: AutomationService,
+    private _adsService: AdsService
   ) {}
 
   @Post('/upload')
@@ -153,10 +178,9 @@ export class PublicIntegrationsController {
       {
         ...rawBody,
         // a date per channel is a dashboard feature, the public API keeps one
-        // date for the whole request. Automations are not part of the public
-        // API yet.
+        // date for the whole request
         posts: Array.isArray(rawBody?.posts)
-          ? rawBody.posts.map((post: any) => omit(post, 'date', 'automationId'))
+          ? rawBody.posts.map((post: any) => omit(post, 'date'))
           : rawBody?.posts,
       },
       org.id,
@@ -706,6 +730,338 @@ export class PublicIntegrationsController {
       id,
       body.date,
       body.timezone
+    );
+  }
+
+  // the automation of a post and the people it reached
+  @Get('/posts/:id/automation')
+  async getPostAutomation(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._postsService.getPostAutomation(org.id, id);
+  }
+
+  @Put('/posts/:id/automation')
+  async updatePostAutomation(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: UpdatePostAutomationDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._postsService.updatePostAutomation(
+      org.id,
+      id,
+      body.automationId
+    );
+  }
+
+  // the platforms that can run automations and their actions
+  @Get('/automations/types')
+  async getAutomationTypes() {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._automationService.getPublicAutomationTypes();
+  }
+
+  @Get('/automations')
+  async getAutomations(@GetOrgFromRequest() org: Organization) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._automationService.getAutomations(org.id);
+  }
+
+  @Get('/automations/:id')
+  async getAutomation(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._automationService.getAutomation(org.id, id);
+  }
+
+  @Post('/automations')
+  async createAutomation(
+    @GetOrgFromRequest() org: Organization,
+    @Body() body: AutomationDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._automationService.createOrUpdateAutomation(org.id, body);
+  }
+
+  @Put('/automations/:id')
+  async updateAutomation(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: AutomationDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._automationService.createOrUpdateAutomation(org.id, body, id);
+  }
+
+  @Put('/automations/:id/activate')
+  async changeAutomationActivation(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: AutomationActivationDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._automationService.changeActivation(org.id, id, body.status);
+  }
+
+  @Delete('/automations/:id')
+  async deleteAutomation(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._automationService.deleteAutomation(org.id, id);
+  }
+
+  // Ads: the same reads and proposals as the ads MCP tools. A change made
+  // here is an agent's: it is applied at once or waits for an admin in
+  // Postiz by its risk, and nothing is approved through the API.
+  @Get('/ads/accounts')
+  async getAdAccounts(@GetOrgFromRequest() org: Organization) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.agentAdAccounts(org.id);
+  }
+
+  // a Postiz page where the person signs in to the ad network
+  @Get('/ads/networks/:network/url')
+  async getAdsConnectUrl(
+    @GetOrgFromRequest() org: Organization,
+    @Param('network') network: string
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.generateAuthUrl(org.id, network);
+  }
+
+  @Get('/ads/accounts/:id/capabilities')
+  async getAdsCapabilities(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.agentCapabilities(org.id, id);
+  }
+
+  @Get('/ads/accounts/:id/results')
+  async getAdsResults(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Query() query: AdsResultsQueryDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.results(org.id, id, query);
+  }
+
+  // the account check: the problems found and the changes that answer them
+  @Get('/ads/accounts/:id/check')
+  async getAdsCheck(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Query() range: AdsDateRangeDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.checkAccount(org.id, id, range);
+  }
+
+  @Get('/ads/accounts/:id/campaigns')
+  async getAdsCampaigns(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Query() query: AdsListDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.list(org.id, id, {
+      ...query,
+      level: query.level || 'CAMPAIGN',
+      includeCreative: query.includeCreative === 'true',
+    });
+  }
+
+  @Get('/ads/accounts/:id/targeting')
+  async searchAdsTargeting(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Query() query: AdsTargetingSearchDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.searchTargeting(org.id, id, query);
+  }
+
+  @Get('/ads/accounts/:id/limit')
+  async getAdsSpendLimit(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.getSpendLimit(org.id, id);
+  }
+
+  // what changed on the ad network itself, by anyone
+  @Get('/ads/accounts/:id/history')
+  async getAdsHistory(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Query() range: AdsDateRangeDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.agentHistory(org.id, id, range);
+  }
+
+  @Get('/ads/changes')
+  async getAdsChanges(
+    @GetOrgFromRequest() org: Organization,
+    @Query() query: AdsChangesQueryDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.getChanges(org.id, query);
+  }
+
+  @Get('/ads/changes/:id')
+  async getAdsChange(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.getChange(org.id, id);
+  }
+
+  @Post('/ads/accounts/:id/changes/status')
+  async proposeAdsStatus(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: AdsStatusChangeDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.proposeStatus(
+      org.id,
+      id,
+      AdsService.agentAuthor(org, body.reason),
+      body
+    );
+  }
+
+  @Post('/ads/accounts/:id/changes/batch-status')
+  async proposeAdsBatchStatus(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: AdsBatchStatusDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.proposeBatchStatus(
+      org.id,
+      id,
+      AdsService.agentAuthor(org, body.reason),
+      body
+    );
+  }
+
+  @Post('/ads/accounts/:id/changes/budget')
+  async proposeAdsBudget(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: AdsBudgetChangeDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.proposeBudget(
+      org.id,
+      id,
+      AdsService.agentAuthor(org, body.reason),
+      body
+    );
+  }
+
+  @Post('/ads/accounts/:id/changes/update')
+  async proposeAdsUpdate(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: AdsUpdateDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.proposeUpdate(
+      org.id,
+      id,
+      AdsService.agentAuthor(org, body.reason),
+      body
+    );
+  }
+
+  @Post('/ads/accounts/:id/changes/duplicate')
+  async proposeAdsDuplicate(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: AdsDuplicateDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.proposeDuplicate(
+      org.id,
+      id,
+      AdsService.agentAuthor(org, body.reason),
+      body
+    );
+  }
+
+  @Post('/ads/accounts/:id/changes/lookalike')
+  async proposeAdsLookalike(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: AdsLookalikeDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.proposeLookalike(
+      org.id,
+      id,
+      AdsService.agentAuthor(org, body.reason),
+      body
+    );
+  }
+
+  // promote a post of the calendar
+  @Post('/ads/accounts/:id/changes/boost')
+  async proposeAdsBoost(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: AdsBoostDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.proposeBoost(
+      org.id,
+      id,
+      AdsService.agentAuthor(org, body.reason),
+      body
+    );
+  }
+
+  @Post('/ads/accounts/:id/changes/campaign')
+  async proposeAdsCampaign(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: AdsCampaignDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.proposeCampaign(
+      org.id,
+      id,
+      AdsService.agentAuthor(org, body.reason),
+      body
+    );
+  }
+
+  // a new ad in an existing ad set
+  @Post('/ads/accounts/:id/changes/ad')
+  async proposeAdsAd(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: AdsAdDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._adsService.proposeAd(
+      org.id,
+      id,
+      AdsService.agentAuthor(org, body.reason),
+      body
     );
   }
 
