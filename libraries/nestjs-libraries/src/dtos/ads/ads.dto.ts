@@ -101,6 +101,45 @@ export class AdsEntitiesDto extends AdsDateRangeDto {
   parentId?: string;
 }
 
+// A page of campaigns, ad sets or ads with their numbers (public API)
+export class AdsListDto extends AdsDateRangeDto {
+  @IsOptional()
+  @IsIn(['CAMPAIGN', 'ADSET', 'AD'])
+  level?: 'CAMPAIGN' | 'ADSET' | 'AD';
+
+  // with ADSET the campaign, with AD the ad set; empty: the whole ad account
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  parentId?: string;
+
+  @IsOptional()
+  @IsIn(['ACTIVE', 'PAUSED', 'NOT_ARCHIVED', 'ALL'])
+  status?: 'ACTIVE' | 'PAUSED' | 'NOT_ARCHIVED' | 'ALL';
+
+  @IsOptional()
+  @IsIn(['spend', 'results', 'costPerResult', 'ctr', 'cpc', 'name'])
+  sort?: 'spend' | 'results' | 'costPerResult' | 'ctr' | 'cpc' | 'name';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+
+  // nextCursor of the previous page
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  cursor?: string;
+
+  // "true" adds what each ad shows: text, headline, button, link, thumbnail
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  includeCreative?: 'true' | 'false';
+}
+
 export class AdsTargetingSearchDto {
   @IsIn(['location', 'interest', 'audience'])
   type: 'location' | 'interest' | 'audience';

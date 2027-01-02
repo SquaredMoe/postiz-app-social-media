@@ -550,6 +550,63 @@ export class AdsService {
     return this._adsRepository.getAdAccounts(orgId);
   }
 
+  // What agents and the public API get instead of getAdAccounts: the
+  // pictures are for the page, and the networks that can be connected come
+  // with the ad accounts
+  async agentAdAccounts(orgId: string) {
+    return {
+      adAccounts: (await this.getAdAccounts(orgId)).map(
+        ({
+          picture,
+          connection: { picture: _, ...connection },
+          ...account
+        }) => ({
+          ...account,
+          connection,
+        })
+      ),
+      networks: this.getProviders(orgId),
+    };
+  }
+
+  // What an ad account supports, who its ads can run as and what a LEADS or
+  // SALES campaign can count, for agents and the public API: the lead forms
+  // and how many filled them, never what people wrote
+  async agentCapabilities(orgId: string, adAccountId: string) {
+    const [capabilities, identities, leadForms, conversionEvents] =
+      await Promise.all([
+        this.capabilities(orgId, adAccountId),
+        this.identities(orgId, adAccountId),
+        this.leadForms(orgId, adAccountId),
+        this.conversionEvents(orgId, adAccountId),
+      ]);
+    return {
+      ...capabilities,
+      identities,
+      leadForms: leadForms.map(({ id, name, status, leads }) => ({
+        id,
+        name,
+        status,
+        ...(leads !== undefined ? { leads } : {}),
+      })),
+      conversionEvents,
+    };
+  }
+
+  // The network's own change history for agents and the public API: who
+  // made each change (a person's name or email on some networks) stays in
+  // Postiz
+  async agentHistory(
+    orgId: string,
+    adAccountId: string,
+    range: AdsDateRangeDto
+  ) {
+    return (await this.history(orgId, adAccountId, range)).map((event) => ({
+      ...event,
+      actor: undefined,
+    }));
+  }
+
   async deleteAdAccount(orgId: string, id: string, author: AdsAuthor) {
     this.checkEnabled(orgId);
     this.checkAdmin(author);

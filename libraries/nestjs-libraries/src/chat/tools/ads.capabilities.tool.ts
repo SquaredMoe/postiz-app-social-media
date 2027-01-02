@@ -56,35 +56,11 @@ If it can not be done, the result contains output.errors explaining why, and out
         }
 
         try {
-          const [capabilities, identities, leadForms, conversionEvents] =
-            await Promise.all([
-              this._adsService.capabilities(
-                organizationId,
-                inputData.adAccountId
-              ),
-              this._adsService.identities(
-                organizationId,
-                inputData.adAccountId
-              ),
-              this._adsService.leadForms(organizationId, inputData.adAccountId),
-              this._adsService.conversionEvents(
-                organizationId,
-                inputData.adAccountId
-              ),
-            ]);
           return {
-            output: {
-              ...capabilities,
-              identities,
-              // the forms and how many filled them, never what people wrote
-              leadForms: leadForms.map(({ id, name, status, leads }) => ({
-                id,
-                name,
-                status,
-                ...(leads !== undefined ? { leads } : {}),
-              })),
-              conversionEvents,
-            },
+            output: await this._adsService.agentCapabilities(
+              organizationId,
+              inputData.adAccountId
+            ),
           };
         } catch (err) {
           // the ad network's answer, or a change the policy refuses, as

@@ -54,22 +54,7 @@ If it can not be done, the result contains output.errors explaining why, and out
 
         try {
           return {
-            output: {
-              // the pictures are for the page, they aren't shared with agents
-              adAccounts: (
-                await this._adsService.getAdAccounts(organizationId)
-              ).map(
-                ({
-                  picture,
-                  connection: { picture: _, ...connection },
-                  ...account
-                }) => ({
-                  ...account,
-                  connection,
-                })
-              ),
-              networks: this._adsService.getProviders(organizationId),
-            },
+            output: await this._adsService.agentAdAccounts(organizationId),
           };
         } catch (err) {
           // the ad network's answer, or a change the policy refuses, as

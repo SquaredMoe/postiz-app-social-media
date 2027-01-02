@@ -119,15 +119,12 @@ If it can not be done, the result contains output.errors explaining why, and out
                 },
               };
             }
-            const events = await this._adsService.history(
-              organizationId,
-              inputData.adAccountId,
-              { from: inputData.from, to: inputData.to }
-            );
-            // who made each change (a person's name or email on some
-            // networks) stays in Postiz: an agent gets what changed
             return {
-              output: events.map((event) => ({ ...event, actor: undefined })),
+              output: await this._adsService.agentHistory(
+                organizationId,
+                inputData.adAccountId,
+                { from: inputData.from, to: inputData.to }
+              ),
             };
           }
           return {
