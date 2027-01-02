@@ -1725,7 +1725,10 @@ export class LinkedinAdsProvider extends AdsProviderAbstract {
             'POLICY'
           );
         }
-        set.intendedStatus = change.status;
+        // a draft never served and LinkedIn refuses to pause one
+        if (!(change.status === 'PAUSED' && row?.intendedStatus === 'DRAFT')) {
+          set.intendedStatus = change.status;
+        }
       } else {
         set.status = change.status;
       }
@@ -1868,7 +1871,7 @@ export class LinkedinAdsProvider extends AdsProviderAbstract {
           query:
             'q=roleAssignee&state=APPROVED' +
             `&start=${page * count}&count=${count}` +
-            '&projection=(paging,elements*(role,organizationalTarget,organizationalTarget~(localizedName,vanityName,logoV2(original~:playableStreams))))',
+            '&projection=(paging,elements*(role,organizationalTarget~(localizedName,vanityName,logoV2(original~:playableStreams))))',
         }
       );
       const elements = body?.elements || [];
@@ -2034,7 +2037,9 @@ export class LinkedinAdsProvider extends AdsProviderAbstract {
       this.create(`/adAccounts/${account.externalId}/creatives`, accessToken, {
         campaign,
         name: spec.name,
-        intendedStatus: 'PAUSED',
+        // a new creative has no review yet and LinkedIn refuses PAUSED
+        // before one: DRAFT does not serve, turning it on sends it to review
+        intendedStatus: 'DRAFT',
         content: { reference: spec.source.id },
       })
     );
@@ -2879,7 +2884,7 @@ export class LinkedinAdsProvider extends AdsProviderAbstract {
   }
 
   // a creative with a new post shown only as an ad (Creatives API,
-  // action=createInline), PAUSED
+  // action=createInline), a DRAFT
   private async inlineCreative(
     accessToken: string,
     account: AdsAccountReference,
@@ -2927,7 +2932,7 @@ export class LinkedinAdsProvider extends AdsProviderAbstract {
           },
           campaign: ad.campaign,
           name: ad.name,
-          intendedStatus: 'PAUSED',
+          intendedStatus: 'DRAFT',
           ...(ad.leadForm
             ? {
                 leadgenCallToAction: {
@@ -3833,7 +3838,11 @@ export class LinkedinAdsProvider extends AdsProviderAbstract {
       accessToken,
       { method: 'POST', body }
     );
-    return String(id || answer?.id || answer?.value?.id || answer?.value || '');
+    // createInline answers with { value: { creative, inlineContent } }
+    const value = answer?.value;
+    return String(
+      id || answer?.id || value?.creative || value?.id || value || ''
+    );
   }
 
   private async request(

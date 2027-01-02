@@ -45,13 +45,14 @@ import {
 } from '@gitroom/nestjs-libraries/services/ads/ads.provider.interface';
 
 // TikTok API for Business (v1.3, https://business-api.tiktok.com/portal/docs).
-// It needs its own developer app (TIKTOK_ADS_APP_ID / TIKTOK_ADS_APP_SECRET),
-// not the channels' TikTok app: the app's redirect URL has to be
-// <FRONTEND_URL>/ads/connect/tiktok. Every answer is HTTP 200 with a `code`,
-// 0 is success (return codes: docs?id=1737172488964097).
+// It uses the TikTok Business channels' app unless TIKTOK_ADS_APP_ID /
+// TIKTOK_ADS_APP_SECRET name another one: the app needs the ads scopes and the
+// advertiser redirect URL <FRONTEND_URL>/ads/connect/tiktok. Every answer is
+// HTTP 200 with a `code`, 0 is success (return codes: docs?id=1737172488964097).
 //
-// Ads run as Spark Ads (organic TikTok posts used as ads): ads with a custom
-// identity can't run on TikTok since January 15, 2026 (docs?id=1739470744631298).
+// Ads run as Spark Ads (organic TikTok posts used as ads): new ads with a
+// custom identity can't be created for TikTok since January 15, 2026
+// (docs?id=1739470744631298).
 // TikTok Business allows 10 requests per second per app
 @AdsProvider({ provider: 'tiktok', maxConcurrentJob: 5, perSecond: 5 })
 export class TiktokAdsProvider extends AdsProviderAbstract {
@@ -76,6 +77,8 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
   static readonly videoInterval = 5_000;
   // the ad text: 1 to 100 characters, no emoji (docs?id=1739953377508354)
   static readonly textLimit = 100;
+  // names, counted the same way
+  static readonly nameLimit = 512;
 
   // budgets are floats in the currency's main unit, with two decimals except
   // these that take whole numbers (docs?id=1737585839634433)
@@ -85,9 +88,9 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
     'IDR',
     'ISK',
     'JPY',
+    'KHR',
     'KRW',
     'PYG',
-    'TWD',
     'VND',
   ];
 
@@ -119,6 +122,7 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
     DELIVERY_OK: { state: 'ACTIVE' },
     ENABLE: { state: 'ACTIVE' },
     PARTIAL_AUDIT_DELIVERY_OK: { state: 'ACTIVE' },
+    ADGROUP_PARTIAL_AUDIT_NO_DELIVERY: { state: 'IN_REVIEW' },
     REVIEW_PARTIALLY_APPROVED: { state: 'ACTIVE' },
     DISABLE: { state: 'OFF' },
     CAMPAIGN_DISABLE: { state: 'NOT_DELIVERING', reason: 'PARENT_OFF' },
@@ -196,9 +200,9 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
   // group promotes (promotion_type: not asked for REACH and VIDEO_VIEWS, only
   // WEBSITE_OR_DISPLAY for ENGAGEMENT), the budget mode of a daily budget,
   // and whether the ad takes a link.
-  // A non-lifetime budget is the dynamic daily one for TRAFFIC,
-  // LEAD_GENERATION and WEB_CONVERSIONS; for REACH, VIDEO_VIEWS and
-  // ENGAGEMENT it is allowlist-only, they keep BUDGET_MODE_DAY.
+  // A non-lifetime budget is the dynamic daily one for TRAFFIC; for REACH,
+  // VIDEO_VIEWS and ENGAGEMENT it is allowlist-only, they keep
+  // BUDGET_MODE_DAY.
   static readonly goals: Partial<
     Record<
       AdsGoal,
@@ -208,6 +212,7 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
         billing: string;
         promotion?: string;
         promotionTarget?: string;
+        bidDisplay?: string;
         dailyMode: string;
         link: 'required' | 'optional' | 'none';
       }
@@ -242,28 +247,14 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
       objective: 'VIDEO_VIEWS',
       optimization: 'ENGAGED_VIEW',
       billing: 'CPV',
+      // required with this objective (docs?id=1739499616346114)
+      bidDisplay: 'CPV',
       dailyMode: 'BUDGET_MODE_DAY',
       link: 'optional',
     },
-    // an Instant Form inside TikTok (docs?id=1739470742024193)
-    LEADS: {
-      objective: 'LEAD_GENERATION',
-      optimization: 'LEAD_GENERATION',
-      billing: 'OCPM',
-      promotion: 'LEAD_GENERATION',
-      promotionTarget: 'INSTANT_PAGE',
-      dailyMode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
-      link: 'none',
-    },
-    // a website event of a pixel (pixel_id + optimization_event)
-    SALES: {
-      objective: 'WEB_CONVERSIONS',
-      optimization: 'CONVERT',
-      billing: 'OCPM',
-      promotion: 'WEBSITE',
-      dailyMode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET',
-      link: 'required',
-    },
+    // No LEADS or SALES: since January 1, 2027 TikTok refuses new lead
+    // generation and sales campaigns, ad groups and ads on these endpoints,
+    // they are made with /smart_plus/ ones (docs?id=1739318962329602)
   };
 
   // the goal a campaign's objective maps to
@@ -274,6 +265,8 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
     VIDEO_VIEWS: 'VIDEO_VIEWS',
     LEAD_GENERATION: 'LEADS',
     WEB_CONVERSIONS: 'SALES',
+    // deprecated, campaigns that had it keep running
+    CONVERSIONS: 'SALES',
     PRODUCT_SALES: 'SALES',
   };
 
@@ -285,6 +278,8 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
     VIDEO_VIEWS: 'VIDEO_VIEW',
     LEAD_GENERATION: 'LEAD',
     WEB_CONVERSIONS: 'CONVERSION',
+    CONVERSIONS: 'CONVERSION',
+    PRODUCT_SALES: 'CONVERSION',
     APP_PROMOTION: 'APP_INSTALL',
   };
 
@@ -304,6 +299,8 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
     PAGE_VISIT: 'ENGAGEMENT',
     PROFILE_VIEWS: 'ENGAGEMENT',
     LEAD_GENERATION: 'LEAD',
+    LEADS: 'LEAD',
+    PREFERRED_LEAD: 'LEAD',
     INSTALL: 'APP_INSTALL',
     VALUE: 'PURCHASE',
     CONVERT: 'CONVERSION',
@@ -517,12 +514,33 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
     40201, 40202, 40901, 40902, 40903, 40913, 50000, 50002, 51305, 60001,
   ];
 
+  // a 64-bit integer as a string
+  static requestId() {
+    return `${Date.now()}${Math.floor(Math.random() * 100000)
+      .toString()
+      .padStart(5, '0')}`;
+  }
+
+  // the page names core_user_id, its example answers with id
+  // (docs?id=1739665513181185)
+  static userId(user: any) {
+    return String(user?.core_user_id || user?.id || '');
+  }
+
   static appId() {
-    return process.env.TIKTOK_ADS_APP_ID || '';
+    return (
+      process.env.TIKTOK_ADS_APP_ID ||
+      process.env.TIKTOK_BUSINESS_CLIENT_ID ||
+      ''
+    );
   }
 
   static appSecret() {
-    return process.env.TIKTOK_ADS_APP_SECRET || '';
+    return (
+      process.env.TIKTOK_ADS_APP_SECRET ||
+      process.env.TIKTOK_BUSINESS_CLIENT_SECRET ||
+      ''
+    );
   }
 
   static redirectUri() {
@@ -812,6 +830,28 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
   // asked, and what they spend is part of the account's
   static readonly origins = ['TT_ADS_PLATFORM', 'PROMOTE'];
 
+  // Promote campaigns can only be read (docs?id=1785880454546433) and Smart+
+  // ones are changed with /smart_plus/ endpoints that Postiz doesn't use
+  static checkEditable(row: any) {
+    if (row?.campaign_system_origin === 'PROMOTE') {
+      throw new AdsProviderError(
+        'This was promoted in the TikTok app, it can only be changed there',
+        'INVALID'
+      );
+    }
+    if (
+      row?.is_smart_performance_campaign ||
+      ['SMART_PLUS', 'UPGRADED_SMART_PLUS'].includes(
+        row?.campaign_automation_type
+      )
+    ) {
+      throw new AdsProviderError(
+        'A Smart+ campaign can only be changed in TikTok Ads Manager',
+        'INVALID'
+      );
+    }
+  }
+
   // a daily (or dynamic daily) budget or a lifetime one; none when the
   // campaign holds it (CBO) or it has no limit
   static budgets(row: any, currency: string, level: AdsLevel = 'ADSET') {
@@ -1046,6 +1086,21 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
         'INVALID'
       );
     }
+    if (TiktokAdsProvider.textLength(name) > TiktokAdsProvider.nameLimit) {
+      throw new AdsProviderError(
+        `A TikTok name is up to ${TiktokAdsProvider.nameLimit} characters`,
+        'INVALID'
+      );
+    }
+  }
+
+  // a Chinese or Japanese character counts as two (docs?id=1739953377508354)
+  static textLength(text: string) {
+    return [...text].reduce(
+      (all, char) =>
+        all + (/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(char) ? 2 : 1),
+      0
+    );
   }
 
   // A new ad is one video with a text (no headline or description on
@@ -1056,7 +1111,7 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
     if (!text) {
       throw new AdsProviderError('Add the text of the ad', 'INVALID');
     }
-    if (text.length > TiktokAdsProvider.textLimit) {
+    if (TiktokAdsProvider.textLength(text) > TiktokAdsProvider.textLimit) {
       throw new AdsProviderError(
         `The text of a TikTok ad is up to ${TiktokAdsProvider.textLimit} characters`,
         'INVALID'
@@ -1172,6 +1227,7 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
       ...(end ? { schedule_end_time: end } : {}),
       optimization_goal: goal.optimization,
       billing_event: goal.billing,
+      ...(goal.bidDisplay ? { bid_display_mode: goal.bidDisplay } : {}),
       // maximum delivery: TikTok sets the bids, like the other networks
       bid_type: 'BID_TYPE_NO_BID',
       pacing: 'PACING_MODE_SMOOTH',
@@ -1267,9 +1323,12 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
 
     // the TikTok for Business user (docs?id=1739665513181185)
     const user = await this.request('/user/info/', accessToken);
+    if (!TiktokAdsProvider.userId(user)) {
+      throw new AdsProviderError('TikTok did not return the user');
+    }
 
     return {
-      id: String(user?.core_user_id || ''),
+      id: TiktokAdsProvider.userId(user),
       name: user?.display_name || 'TikTok',
       picture: user?.avatar_url || '',
       accessToken,
@@ -1523,14 +1582,7 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
       // budget on a campaign is deprecated for REACH, VIDEO_VIEWS and
       // ENGAGEMENT (docs?id=1739381246298114)
       budgetLevel: 'ADSET',
-      goals: [
-        'AWARENESS',
-        'TRAFFIC',
-        'ENGAGEMENT',
-        'VIDEO_VIEWS',
-        'LEADS',
-        'SALES',
-      ],
+      goals: ['AWARENESS', 'TRAFFIC', 'ENGAGEMENT', 'VIDEO_VIEWS'],
       // a published TikTok video, promoted from its own account (Spark Ads):
       // it keeps its own caption and has no link
       boost: {
@@ -1550,7 +1602,7 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
         entityResults: true,
         breakdowns: Object.keys(TiktokAdsProvider.breakdowns) as AdsBreakdown[],
       },
-      conversions: { leadForms: true, events: true },
+      conversions: { leadForms: false, events: false },
       // /adgroup/update/ replaces the whole ad group ("full replacement",
       // docs?id=1739586761631745): a rename or a new end date could reset its
       // audience, so ad groups only get their status and budget changed
@@ -1612,12 +1664,12 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
         "Ads run as Spark Ads: a boosted video is promoted from its own TikTok account, which has to be linked to the ad account in TikTok Ads Manager (or the post's authorization code added to it).",
         'A boosted video keeps its caption and shows a "Learn more" button. Photo posts can\'t be boosted from Postiz.',
         "A new campaign posts its video to the chosen TikTok account as an ads-only post: it isn't shown on the profile.",
-        'The budget is on the ad group. Traffic, lead and sales ad groups have a dynamic daily budget: an average over the week, a day can spend up to 125% of it.',
+        'The budget is on the ad group. Traffic ad groups have a dynamic daily budget: an average over the week, a day can spend up to 125% of it.',
         "A new daily budget of an ad group starts the next day at midnight in the ad account's time zone; a new lifetime budget applies at once. A lifetime budget is at least 20 USD for each day of the schedule.",
         'Ages are TikTok groups: 18-24, 25-34, 35-44, 45-54 and 55+.',
         "An ad group's name and end date can only be changed in TikTok Ads Manager.",
         "Deleting on TikTok is final, it can't be undone.",
-        "Lead campaigns need an Instant Form and TikTok's lead ads terms accepted in TikTok Ads Manager.",
+        'Lead and sales campaigns are made in TikTok Ads Manager (Smart+), Postiz shows their results.',
         'Housing, employment and credit can be set for US and Canada ad accounts; once set it can be removed but not changed.',
       ],
     };
@@ -1707,7 +1759,11 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
       ads.push(
         ...(await this.paginate('/ad/get/', accessToken, {
           advertiser_id,
-          filtering: { ad_ids: chunk, primary_status: 'STATUS_ALL' },
+          filtering: {
+            ad_ids: chunk,
+            primary_status: 'STATUS_ALL',
+            campaign_system_origins: TiktokAdsProvider.origins,
+          },
         }))
       );
     }
@@ -1800,6 +1856,7 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
     const advertiser_id = TiktokAdsProvider.advertiserId(account);
     // only one of this ad account (row checks it)
     const row = await this.row(accessToken, account, level, id);
+    TiktokAdsProvider.checkEditable(row);
 
     if (change.excludeLocations?.length) {
       throw new AdsProviderError(
@@ -2180,8 +2237,8 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
     });
   }
 
-  // a new ad in an ad group Postiz could have made: not a lead ad group
-  // (its Instant Form isn't known here), not an objective it doesn't create
+  // a new ad in an ad group set up the way Postiz sets one up: the same
+  // objective, optimization and placement
   async createAd(
     accessToken: string,
     account: AdsAccountReference,
@@ -2194,6 +2251,7 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
     if (TiktokAdsProvider.delivery(adGroup).state === 'DELETED') {
       throw new AdsProviderError('This ad group is deleted', 'INVALID');
     }
+    TiktokAdsProvider.checkEditable(adGroup);
     const campaign = await this.row(
       accessToken,
       account,
@@ -2201,13 +2259,17 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
       String(adGroup.campaign_id)
     );
     const goal = TiktokAdsProvider.objectives[campaign.objective_type];
+    const settings = goal && TiktokAdsProvider.goals[goal];
+    // an ad group made in TikTok Ads Manager can ask for things a Spark Ad
+    // from Postiz doesn't carry (an app, an Instant Page, a page category)
     if (
-      !goal ||
-      goal === 'LEADS' ||
-      campaign.objective_type === 'PRODUCT_SALES'
+      !settings ||
+      adGroup.optimization_goal !== settings.optimization ||
+      (settings.promotion && adGroup.promotion_type !== settings.promotion) ||
+      !(adGroup.placements || []).includes('PLACEMENT_TIKTOK')
     ) {
       throw new AdsProviderError(
-        'Postiz adds ads to reach, traffic, community interaction, video views and website conversions ad groups only',
+        'Postiz adds ads only to reach, traffic, community interaction and video views ad groups that are set up like the ones it creates',
         'INVALID'
       );
     }
@@ -2358,7 +2420,8 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
       }));
   }
 
-  // the ad account's Instant Forms (docs?id=1820826387779586)
+  // the ad account's Instant Forms (docs?id=1820826387779586); not asked
+  // for while lead campaigns are off, like conversionEvents
   async leadForms(
     accessToken: string,
     account: AdsAccountReference
@@ -2372,13 +2435,13 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
       },
       { pageSize: 100 }
     );
+    // EDITED is a draft, only a PUBLISHED one is ready
     return rows
-      .filter((row: any) => row?.page_id)
+      .filter((row: any) => row?.page_id && row.status === 'PUBLISHED')
       .map((row: any) => ({
         id: String(row.page_id),
         name: row.title || String(row.page_id),
-        // EDITED (draft) or PUBLISHED
-        status: row.status || '',
+        status: row.status,
       }));
   }
 
@@ -2397,6 +2460,10 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
 
     const events = new Map<string, AdsConversionEvent>();
     for (const pixel of pixels) {
+      // shared with the ad account once, not anymore
+      if (pixel?.asset_ownership?.asset_relation_status === 'UNBOUND') {
+        continue;
+      }
       for (const event of pixel?.events || []) {
         if (
           !pixel?.pixel_id ||
@@ -2452,6 +2519,8 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
         method: 'POST',
         body: {
           advertiser_id,
+          // lets a name that is already taken through
+          request_id: TiktokAdsProvider.requestId(),
           campaign_name: name,
           objective_type: goal.objective,
           budget_mode: 'BUDGET_MODE_INFINITE',
@@ -2469,6 +2538,7 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
         body: {
           advertiser_id,
           campaign_id: String(campaign.campaign_id),
+          request_id: TiktokAdsProvider.requestId(),
           adgroup_name: name,
           ...adGroupSpec,
           operation_status: 'DISABLE',
@@ -2818,7 +2888,11 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
     )) {
       const rows = await this.paginate('/adgroup/get/', accessToken, {
         advertiser_id: TiktokAdsProvider.advertiserId(account),
-        filtering: { adgroup_ids: chunk, primary_status: 'STATUS_ALL' },
+        filtering: {
+          adgroup_ids: chunk,
+          primary_status: 'STATUS_ALL',
+          campaign_system_origins: TiktokAdsProvider.origins,
+        },
       });
       for (const row of rows) {
         adGroups.set(String(row.adgroup_id), row);
@@ -2900,6 +2974,20 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
       ? TiktokAdsProvider.dailyReportDays
       : TiktokAdsProvider.totalReportDays;
 
+    // a basic report of campaigns, ad groups or ads leaves Promote ones out
+    // unless asked (docs?id=1751443975608321), the lists have them
+    const filtering = [
+      ...(query.filtering || []),
+      ...(query.type === 'BASIC' && query.level !== 'AUCTION_ADVERTISER'
+        ? [
+            TiktokAdsProvider.filter(
+              'campaign_system_origins',
+              TiktokAdsProvider.origins
+            ),
+          ]
+        : []),
+    ];
+
     const rows: any[] = [];
     for (const window of TiktokAdsProvider.windows(range, days)) {
       rows.push(
@@ -2911,7 +2999,7 @@ export class TiktokAdsProvider extends AdsProviderAbstract {
           metrics: query.metrics,
           start_date: window.from,
           end_date: window.to,
-          ...(query.filtering?.length ? { filtering: query.filtering } : {}),
+          ...(filtering.length ? { filtering } : {}),
         }))
       );
     }
